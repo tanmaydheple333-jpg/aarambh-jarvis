@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AARAMBH JARVIS — Command Execution HUD</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #030712;
+      color: #e2e8f0;
+      font-family: "Segoe UI", system-ui, Arial, sans-serif;
+      overflow: hidden;
+      touch-action: none;
+    }
+    #topHud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .panel {
+      pointer-events: auto;
+      background: rgba(6, 14, 28, 0.84);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(56, 225, 255, 0.45);
+      border-radius: 12px;
+      padding: 8px 12px;
+    }
+    .brand { font-size: 13px; font-weight: 800; letter-spacing: 0.9px; color: #38e1ff; }
+    .meta { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    #logBox {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 114px;
+      z-index: 20;
+      background: rgba(5, 12, 24, 0.86);
+      border: 1px solid rgba(56, 225, 255, 0.35);
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-size: 12px;
+      color: #bae6fd;
+      max-height: 78px;
+      overflow-y: auto;
+    }
+    #cmdBar {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 60px;
+      z-index: 20;
+      display: flex;
+      gap: 6px;
+    }
+    #cmdInput {
+      flex: 1;
+      background: rgba(7, 15, 30, 0.94);
+      color: #f8fafc;
+      border: 1px solid rgba(56, 225, 255, 0.45);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 12px;
+      outline: none;
+    }
+    #dock {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      z-index: 20;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+    }
+    .btn {
+      flex: 0 0 auto;
+      background: rgba(9, 18, 36, 0.94);
+      color: #e2e8f0;
+      border: 1px solid rgba(56, 225, 255, 0.45);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn.active {
+      border-color: #38e1ff;
+      color: #38e1ff;
+      box-shadow: 0 0 14px rgba(56, 225, 255, 0.4);
+    }
+    .btn.listening {
+      border-color: #f43f5e;
+      color: #fda4af;
+      box-shadow: 0 0 16px rgba(244, 63, 94, 0.55);
+    }
+  </style>
+</head>
+<body>
+  <div id="topHud">
+    <div class="panel">
+      <div class="brand">JARVIS // COMMAND ENGINE</div>
+      <div class="meta" id="stateTxt">STATE: READY</div>
+    </div>
+    <div class="panel">
+      <div class="brand" id="timerTxt">25:00</div>
+      <div class="meta">DRILL TIMER</div>
+    </div>
+  </div>
+
+  <canvas id="c"></canvas>
+
+  <div id="logBox">Ready. Say or type a command: "scan", "classroom", "omr", "timer", "alert", "stop".</div>
+
+  <div id="cmdBar">
+    <input id="cmdInput" type="text" placeholder="कमांड लिही (उदा. scan, classroom, omr, timer, stop)..." />
+    <button class="btn active" id="sendBtn">SEND</button>
+  </div>
+
+  <div id="dock">
+    <button class="btn" id="voiceBtn">VOICE: OFF</button>
+    <button class="btn" id="langBtn">LANG: MR</button>
+    <button class="btn" id="speakBtn">SPEAK: ON</button>
+    <button class="btn" id="resetBtn">RESET</button>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+    import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+    import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("c"), antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2.0));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x030712);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 80);
+    camera.position.set(0, 0.6, 7.2);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.enablePan = false;
+
+    const hudGroup = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38e1ff });
+    const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.03, 12, 80), ringMat);
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.022, 12, 64), new THREE.MeshBasicMaterial({ color: 0x60a5fa }));
+    ring2.rotation.x = Math.PI / 3;
+    const ring3 = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.018, 10, 48), new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
+    ring3.rotation.y = Math.PI / 4;
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.46, 1), new THREE.MeshBasicMaterial({ color: 0x38e1ff, wireframe: true }));
+    hudGroup.add(ring1, ring2, ring3, core);
+    scene.add(hudGroup);
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.65, 0.35, 0.55));
+
+    const logBox = document.getElementById("logBox");
+    const stateTxt = document.getElementById("stateTxt");
+    const timerTxt = document.getElementById("timerTxt");
+
+    let pulseSpeed = 1.0;
+    let speakEnabled = true;
+    let langCode = "mr-IN";
+    let remaining = 25 * 60;
+    let timerId = null;
+
+    function logMsg(msg) {
+      const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      logBox.innerHTML = `<div>[${t}] ${msg}</div>` + logBox.innerHTML;
+    }
+
+    function speak(text) {
+      if (!speakEnabled || !("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = langCode;
+      window.speechSynthesis.speak(u);
+    }
+
+    function renderTimer() {
+      const m = String(Math.floor(remaining / 60)).padStart(2, "0");
+      const s = String(remaining % 60).padStart(2, "0");
+      timerTxt.textContent = `${m}:${s}`;
+    }
+
+    function startTimer() {
+      if (timerId) return;
+      timerId = setInterval(() => {
+        if (remaining > 0) {
+          remaining--;
+          renderTimer();
+        } else {
+          clearInterval(timerId);
+          timerId = null;
+          speak("Timer complete.");
+          logMsg("Timer complete.");
+        }
+      }, 1000);
+    }
+
+    function stopTimer() {
+      if (timerId) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+    }
+
+    function executeCommand(raw) {
+      const cmd = (raw || "").toLowerCase().trim();
+      if (!cmd) return;
+      logMsg(`CMD: "${raw}"`);
+
+      if (cmd.includes("scan") || cmd.includes("स्कॅन")) {
+        pulseSpeed = 1.3;
+        ringMat.color.setHex(0x38e1ff);
+        core.material.color.setHex(0x38e1ff);
+        stateTxt.textContent = "STATE: SCANNING";
+        logMsg("Executed: System diagnostics complete.");
+        speak("Scan complete.");
+      } else if (cmd.includes("class") || cmd.includes("room") || cmd.includes("क्लासरूम") || cmd.includes("रूम")) {
+        pulseSpeed = 1.9;
+        ringMat.color.setHex(0x34d399);
+        core.material.color.setHex(0x34d399);
+        stateTxt.textContent = "STATE: 11x22 CLASS";
+        logMsg("Executed: 11×22ft Smart Classroom profile active.");
+        speak("Classroom profile active.");
+      } else if (cmd.includes("omr") || cmd.includes("navodaya") || cmd.includes("नवोदय") || cmd.includes("स्कॉलरशिप")) {
+        pulseSpeed = 2.5;
+        ringMat.color.setHex(0xfacc15);
+        core.material.color.setHex(0xfacc15);
+        stateTxt.textContent = "STATE: OMR DRILL";
+        logMsg("Executed: Navodaya/Scholarship OMR drill mode armed.");
+        speak("OMR drill mode armed.");
+      } else if (cmd.includes("alert") || cmd.includes("अलर्ट")) {
+        pulseSpeed = 3.2;
+        ringMat.color.setHex(0xf43f5e);
+        core.material.color.setHex(0xf43f5e);
+        stateTxt.textContent = "STATE: ALERT";
+        logMsg("Executed: Alert pulse engaged.");
+        speak("Alert engaged.");
+      } else if (cmd.includes("timer") || cmd.includes("टायमर")) {
+        startTimer();
+        stateTxt.textContent = "STATE: TIMER RUNNING";
+        logMsg("Executed: 25-minute drill timer started.");
+        speak("Timer started.");
+      } else if (cmd.includes("stop") || cmd.includes("थांब") || cmd.includes("reset") || cmd.includes("रीसेट")) {
+        stopTimer();
+        pulseSpeed = 1.0;
+        ringMat.color.setHex(0x38e1ff);
+        core.material.color.setHex(0x38e1ff);
+        stateTxt.textContent = "STATE: STANDBY";
+        logMsg("Executed: Stopped and reset to standby.");
+        speak("Standing by.");
+      } else {
+        logMsg("Unknown command. Try: scan, classroom, omr, timer, alert, stop.");
+        speak("Command not recognized.");
+      }
+    }
+
+    const cmdInput = document.getElementById("cmdInput");
+    document.getElementById("sendBtn").onclick = () => {
+      executeCommand(cmdInput.value);
+      cmdInput.value = "";
+    };
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        executeCommand(cmdInput.value);
+        cmdInput.value = "";
+      }
+    });
+
+    // Voice recognition
+    const voiceBtn = document.getElementById("voiceBtn");
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let rec = null;
+    let listening = false;
+
+    voiceBtn.onclick = () => {
+      if (!SpeechRec || !window.isSecureContext) {
+        logMsg("Voice requires HTTPS (e.g. GitHub Pages). Use text box locally.");
+        return;
+      }
+      if (!listening) {
+        rec = new SpeechRec();
+        rec.lang = langCode;
+        rec.interimResults = false;
+        listening = true;
+        voiceBtn.textContent = "VOICE: ON";
+        voiceBtn.classList.add("listening");
+        logMsg(`Listening (${langCode})...`);
+        rec.onresult = (e) => {
+          const heard = e.results[0][0].transcript;
+          executeCommand(heard);
+        };
+        rec.onerror = () => logMsg("Mic error or permission denied.");
+        rec.onend = () => {
+          listening = false;
+          voiceBtn.textContent = "VOICE: OFF";
+          voiceBtn.classList.remove("listening");
+        };
+        rec.start();
+      } else {
+        rec.stop();
+      }
+    };
+
+    const langBtn = document.getElementById("langBtn");
+    langBtn.onclick = () => {
+      langCode = langCode === "mr-IN" ? "en-IN" : "mr-IN";
+      langBtn.textContent = `LANG: ${langCode === "mr-IN" ? "MR" : "EN"}`;
+      logMsg(`Language switched to ${langCode}.`);
+    };
+
+    const speakBtn = document.getElementById("speakBtn");
+    speakBtn.classList.add("active");
+    speakBtn.onclick = () => {
+      speakEnabled = !speakEnabled;
+      speakBtn.textContent = `SPEAK: ${speakEnabled ? "ON" : "OFF"}`;
+      speakBtn.classList.toggle("active", speakEnabled);
+    };
+
+    document.getElementById("resetBtn").onclick = () => executeCommand("reset");
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      composer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+      ring1.rotation.z += dt * 0.55 * pulseSpeed;
+      ring2.rotation.y += dt * 0.85 * pulseSpeed;
+      ring3.rotation.x -= dt * 1.1 * pulseSpeed;
+      core.rotation.y -= dt * 0.7;
+      core.scale.setScalar(1 + Math.sin(t * 3 * pulseSpeed) * 0.09);
+      controls.update();
+      composer.render();
+    }
+    animate();
+  </script>
+</body>
+</html>
